@@ -58,7 +58,7 @@ class MyYoloModule : VisionModule {
 }
 ```
 
-The YOLOX-Nano model is downloaded during the Android CI build from a pinned Hugging Face revision and packaged into the APK. Local builds without that optional asset continue to use ML Kit.
+The YOLOX-Nano model is downloaded during the Android CI build from a pinned Hugging Face revision, SHA-256 verified in CI, and packaged into the APK. Local builds without that optional asset continue to use ML Kit.
 
 ## Runtime behavior and current scope
 
