@@ -44,9 +44,9 @@ class VisionCore private constructor(
             return
         }
 
-        val selected = requested.associateWith { router.resolve(it) }
-        val unsupported = selected.filterValues { it == null }.keys
-        val active = selected.filterValues { it != null }
+        val providers = requested.associateWith { router.resolveAll(it) }
+        val unsupported = providers.filterValues { it.isEmpty() }.keys
+        val active = providers.filterValues { it.isNotEmpty() }
         if (active.isEmpty()) {
             callbackExecutor.execute {
                 callback(
@@ -97,15 +97,29 @@ class VisionCore private constructor(
             finalResult?.let { value -> callbackExecutor.execute { callback(value) } }
         }
 
-        active.forEach { (capability, module) ->
+        fun runProvider(capability: VisionCapability, candidates: List<VisionModule>, index: Int) {
+            val module = candidates[index]
             try {
-                module!!.process(
+                module.process(
                     VisionInput(bitmap, request.rotationDegrees, request.minimumConfidence)
-                ) { result -> finishOne(capability, result) }
+                ) { result ->
+                    if (result.isSuccess || index == candidates.lastIndex) {
+                        finishOne(capability, result)
+                    } else {
+                        // If a preferred model fails on this device/frame, try the next provider.
+                        runProvider(capability, candidates, index + 1)
+                    }
+                }
             } catch (error: Throwable) {
-                finishOne(capability, Result.failure(error))
+                if (index < candidates.lastIndex) {
+                    runProvider(capability, candidates, index + 1)
+                } else {
+                    finishOne(capability, Result.failure(error))
+                }
             }
         }
+
+        active.forEach { (capability, candidates) -> runProvider(capability, candidates, 0) }
     }
 
     override fun close() {
