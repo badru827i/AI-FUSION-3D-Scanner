@@ -46,8 +46,11 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
 
-    // ONNX Runtime for the Apache-2.0 YOLOX-Nano object detector.
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    // ONNX Runtime + Qualcomm's standalone QNN plugin (Android ARM64).
+    // QNN EP 2.9.0 is validated with ORT 1.30.0 and QAIRT/QNN runtime 2.53.0.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.30.0")
+    implementation("com.qualcomm.qti:onnxruntime-android-qnn:2.9.0")
+    implementation("com.qualcomm.qti:qnn-runtime:2.53.0")
 
     // Local depth / reconstruction runtime
     implementation("org.tensorflow:tensorflow-lite:2.17.0")
