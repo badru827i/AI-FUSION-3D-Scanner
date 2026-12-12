@@ -24,6 +24,15 @@ class VisionModuleRouterTest {
     }
 
     @Test
+    fun providersAreOrderedByPriorityForFallback() {
+        val fallback = FakeModule(VisionCapability.OBJECT_DETECTION, 10)
+        val preferred = FakeModule(VisionCapability.OBJECT_DETECTION, 50)
+        val router = VisionModuleRouter(listOf(fallback, preferred))
+
+        assertEquals(listOf(preferred, fallback), router.resolveAll(VisionCapability.OBJECT_DETECTION))
+    }
+
+    @Test
     fun reportsMissingCapabilityAsNull() {
         val router = VisionModuleRouter()
         assertEquals(null, router.resolve(VisionCapability.SEGMENTATION))
