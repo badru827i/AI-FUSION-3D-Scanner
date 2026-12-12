@@ -61,7 +61,7 @@ The QNN label is selected only after the HTP session is created with CPU EP fall
 - Do not describe NNAPI as a guaranteed Adreno route; NNAPI may select different vendor devices or fall back.
 - Measure GPU delegate setup cost, frame latency, memory use and thermal behavior.
 
-The YOLOX ONNX detector does not yet have a verified Adreno execution path. The current QNN integration targets Hexagon HTP first, then uses XNNPACK/NNAPI/CPU fallback.
+The depth model now prefers the TensorFlow Lite GPU delegate before NNAPI, allowing depth inference on the GPU while YOLOX detection is dispatched asynchronously through Vision Core's QNN HTP-first path. The GPU delegate is a generic TFLite GPU path; Adreno-specific hardware identity and sustained execution still need device-side confirmation. YOLOX falls back to XNNPACK/NNAPI/CPU if QNN HTP cannot initialize.
 
 ### CPU
 
@@ -109,12 +109,13 @@ Implemented in this branch:
 - MainActivity reads Android thermal status on API 29+ and applies the adaptive cadence; older Android versions use the normal conservative baseline.
 - Unit tests cover normal, severe, critical, low-RAM and maximum-cadence policy behavior.
 - YOLOX now attempts Qualcomm QNN HTP first on Android API 27+ ARM64, then falls back to XNNPACK, NNAPI and CPU.
+- The depth model now prefers the TFLite GPU delegate before NNAPI, so camera-frame depth work can overlap with asynchronous QNN detector work.
 - QNN integration uses the official Android plugin helpers and optional FastRPC native-library declaration.
 
 Not yet verified:
 - Dependency resolution and Android build for the new QNN artifacts.
 - QNN HTP availability and real detector inference on the Galaxy A27 5G.
-- Verified Adreno delegate execution for YOLOX. The depth engine's NNAPI/GPU path still needs on-device profiling.
+- Adreno hardware identity and sustained GPU delegate execution on the Galaxy A27 5G; the depth model now prefers TFLite GPU before NNAPI but has not been profiled on-device.
 - Runtime backend telemetry, sustained device benchmarks and simultaneous end-to-end detection + depth validation.
 - ISP telemetry; camera ISP remains managed by the camera platform.
 
