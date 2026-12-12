@@ -107,6 +107,8 @@ class MainActivity : ComponentActivity() {
     private var latestDepthWidth = 0
     private var latestDepthHeight = 0
     private var latestDepthElapsedMs = 0L
+    @Volatile private var detectorBackendLabel = "YOLOX loading"
+    private var lastComputeStatusText = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -233,17 +235,23 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
                             visionCore.registerModule(yoloModule)
-                            deviceStatus.text = deviceStatus.text.toString() + " • YOLOX-Nano • " + yoloModule.runtimeLabel
+                            detectorBackendLabel = yoloModule.runtimeLabel
+                            refreshComputeStatus()
                         } else {
                             yoloModule.close()
                         }
                     }
+                } else {
+                    detectorBackendLabel = "ML Kit fallback (YOLOX unavailable)"
+                    runOnUiThread { if (!isFinishing && !isDestroyed) refreshComputeStatus() }
                 }
             }
+        } else {
+            detectorBackendLabel = "ML Kit (low-RAM profile)"
         }
         hologramOverlay.setLowPowerMode(profile.mode == ScanMode.LOW_RAM)
 
-        deviceStatus.text = "AI-FUSION • " + SmartDeviceEngine.summary(profile) + " • Depth AI " + depthAi.backend + " • " + CameraCapabilityProbe.summary(this)
+        refreshComputeStatus()
         startButton.setOnClickListener { if (!scanning) startScan() else finishScan() }
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
@@ -257,6 +265,40 @@ class MainActivity : ComponentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 10 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startCamera()
         else scanStatus.text = "Camera permission is required for 3D scanning."
+    }
+
+    private fun currentThermalStatus(): Int {
+        if (android.os.Build.VERSION.SDK_INT < 29) return 0
+        return getSystemService(PowerManager::class.java)?.currentThermalStatus ?: 0
+    }
+
+    private fun thermalStatusLabel(status: Int): String = when (status) {
+        0 -> "normal"
+        1 -> "light"
+        2 -> "moderate"
+        3 -> "severe"
+        4 -> "critical"
+        5 -> "emergency"
+        else -> "shutdown"
+    }
+
+    /**
+     * Report selected runtimes, not guessed hardware utilization. QNN HTP is shown
+     * only when the QNN session initialized with CPU EP fallback disabled.
+     */
+    private fun refreshComputeStatus() {
+        if (!::deviceStatus.isInitialized || !::profile.isInitialized || !::depthAi.isInitialized) return
+        val thermal = thermalStatusLabel(currentThermalStatus())
+        val status = "AI-FUSION • " + SmartDeviceEngine.summary(profile) +
+            " • NPU: " + detectorBackendLabel +
+            " • GPU: " + depthAi.backend +
+            " • CPU: orchestration/fallback" +
+            " • Thermal: " + thermal +
+            " • " + CameraCapabilityProbe.summary(this)
+        if (status != lastComputeStatusText) {
+            lastComputeStatusText = status
+            deviceStatus.text = status
+        }
     }
 
     private fun startCamera() {
@@ -439,6 +481,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun analyzeLiveFrame(image: ImageProxy) {
+        refreshComputeStatus()
         val now = SystemClock.elapsedRealtime()
         val interval = when {
             profile.mode == ScanMode.LOW_RAM -> if (denseTrackingMode) 900L else 1200L
