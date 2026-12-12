@@ -1,6 +1,7 @@
 package com.aifusion.scanner
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.graphics.Bitmap
@@ -113,6 +114,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        // Automatic vision pipeline and simplified scanner controls.
+        findViewById<Button>(R.id.openMap).setOnClickListener {
+            startActivity(Intent(this, LiveMapActivity::class.java))
+        }
+        trackingLockButton = findViewById(R.id.trackingLock)
+        trackingLockButton.visibility = View.GONE
+        findViewById<Button>(R.id.denseTrackingButton).visibility = View.GONE
+        findViewById<Button>(R.id.visionModeButton).visibility = View.GONE
+        findViewById<TrackingOverlayView>(R.id.trackingOverlay).isClickable = false
         previewView = findViewById(R.id.preview)
         deviceStatus = findViewById(R.id.deviceStatus)
         scanStatus = findViewById(R.id.scanStatus)
@@ -671,7 +681,11 @@ class MainActivity : ComponentActivity() {
             visionCore.process(
                 input,
                 VisionRequest(
-                    capabilities = setOf(visionCapability),
+                    capabilities = setOf(
+                        VisionCapability.OBJECT_DETECTION,
+                        VisionCapability.TEXT_RECOGNITION,
+                        VisionCapability.BARCODE_SCANNING
+                    ),
                     minimumConfidence = 0.35f,
                     rotationDegrees = 0
                 )
@@ -680,16 +694,10 @@ class MainActivity : ComponentActivity() {
                 if (isFinishing || isDestroyed) return@process
                 visionOverlay.setResult(result, frameWidth, frameHeight)
                 if (!scanning) {
-                    val summary = when (visionCapability) {
-                        VisionCapability.OBJECT_DETECTION ->
-                            result.detections.size.toString() + " objects"
-                        VisionCapability.TEXT_RECOGNITION ->
-                            result.text.size.toString() + " text blocks"
-                        VisionCapability.BARCODE_SCANNING ->
-                            result.barcodes.size.toString() + " codes"
-                        else -> "Vision ready"
-                    }
-                    scanStatus.text = "Vision Core • " + summary + " • " +
+                    val summary = result.detections.size.toString() + " objects • " +
+                        result.text.size.toString() + " text • " +
+                        result.barcodes.size.toString() + " QR/barcodes"
+                    scanStatus.text = "AI Auto • " + summary + " • " +
                         result.processingTimeMs + "ms"
                 }
             }
