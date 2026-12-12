@@ -1,6 +1,7 @@
 package com.aifusion.scanner
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.graphics.Bitmap
@@ -10,6 +11,7 @@ import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.YuvImage
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
@@ -41,6 +43,7 @@ import com.aifusion.scanner.vision.VisionCapability
 import com.aifusion.scanner.vision.VisionCore
 import com.aifusion.scanner.vision.VisionRequest
 import com.aifusion.scanner.vision.DepthAiVisionModule
+import com.aifusion.scanner.vision.AdaptiveVisionPolicy
 
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
@@ -105,10 +108,21 @@ class MainActivity : ComponentActivity() {
     private var latestDepthWidth = 0
     private var latestDepthHeight = 0
     private var latestDepthElapsedMs = 0L
+    @Volatile private var detectorBackendLabel = "YOLOX loading"
+    private var lastComputeStatusText = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        // Automatic vision pipeline and simplified scanner controls.
+        findViewById<Button>(R.id.openMap).setOnClickListener {
+            startActivity(Intent(this, LiveMapActivity::class.java))
+        }
+        trackingLockButton = findViewById(R.id.trackingLock)
+        trackingLockButton.visibility = View.GONE
+        findViewById<Button>(R.id.denseTrackingButton).visibility = View.GONE
+        findViewById<Button>(R.id.visionModeButton).visibility = View.GONE
+        findViewById<TrackingOverlayView>(R.id.trackingOverlay).isClickable = false
         previewView = findViewById(R.id.preview)
         deviceStatus = findViewById(R.id.deviceStatus)
         scanStatus = findViewById(R.id.scanStatus)
@@ -231,17 +245,23 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
                             visionCore.registerModule(yoloModule)
-                            deviceStatus.text = deviceStatus.text.toString() + " • YOLOX-Nano • " + yoloModule.runtimeLabel
+                            detectorBackendLabel = yoloModule.runtimeLabel
+                            refreshComputeStatus()
                         } else {
                             yoloModule.close()
                         }
                     }
+                } else {
+                    detectorBackendLabel = "ML Kit fallback (YOLOX unavailable)"
+                    runOnUiThread { if (!isFinishing && !isDestroyed) refreshComputeStatus() }
                 }
             }
+        } else {
+            detectorBackendLabel = "ML Kit (low-RAM profile)"
         }
         hologramOverlay.setLowPowerMode(profile.mode == ScanMode.LOW_RAM)
 
-        deviceStatus.text = "AI-FUSION • " + SmartDeviceEngine.summary(profile) + " • Depth AI " + depthAi.backend + " • " + CameraCapabilityProbe.summary(this)
+        refreshComputeStatus()
         startButton.setOnClickListener { if (!scanning) startScan() else finishScan() }
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
@@ -255,6 +275,45 @@ class MainActivity : ComponentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 10 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startCamera()
         else scanStatus.text = "Camera permission is required for 3D scanning."
+    }
+
+    private fun currentThermalStatus(): Int {
+        if (android.os.Build.VERSION.SDK_INT < 29) return 0
+        return getSystemService(PowerManager::class.java)?.currentThermalStatus ?: 0
+    }
+
+    private fun thermalStatusLabel(status: Int): String = when (status) {
+        0 -> "normal"
+        1 -> "light"
+        2 -> "moderate"
+        3 -> "severe"
+        4 -> "critical"
+        5 -> "emergency"
+        else -> "shutdown"
+    }
+
+    /**
+     * Report selected runtimes, not guessed hardware utilization. QNN HTP is shown
+     * only when the QNN session initialized with CPU EP fallback disabled.
+     */
+    private fun refreshComputeStatus() {
+        if (!::deviceStatus.isInitialized || !::profile.isInitialized || !::depthAi.isInitialized) return
+        val thermal = thermalStatusLabel(currentThermalStatus())
+        val npuStatus = if (detectorBackendLabel.contains("QNN HTP", ignoreCase = true)) {
+            "QNN HTP selected"
+        } else {
+            "not selected (" + detectorBackendLabel + ")"
+        }
+        val status = "AI-FUSION • " + SmartDeviceEngine.summary(profile) +
+            " • NPU: " + npuStatus +
+            " • Depth backend: " + depthAi.backend +
+            " • CPU: orchestration/fallback" +
+            " • Thermal: " + thermal +
+            " • " + CameraCapabilityProbe.summary(this)
+        if (status != lastComputeStatusText) {
+            lastComputeStatusText = status
+            deviceStatus.text = status
+        }
     }
 
     private fun startCamera() {
@@ -437,6 +496,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun analyzeLiveFrame(image: ImageProxy) {
+        refreshComputeStatus()
         val now = SystemClock.elapsedRealtime()
         val interval = when {
             profile.mode == ScanMode.LOW_RAM -> if (denseTrackingMode) 900L else 1200L
@@ -588,11 +648,24 @@ class MainActivity : ComponentActivity() {
      */
     private fun submitVisionFrame(source: Bitmap) {
         val now = SystemClock.elapsedRealtime()
-        val interval = when {
+        val baseInterval = when {
             profile.mode == ScanMode.LOW_RAM -> 1600L
             visionCapability != VisionCapability.OBJECT_DETECTION -> 1400L
             else -> 850L
         }
+        val powerManager = getSystemService(PowerManager::class.java)
+        val thermalStatus = if (android.os.Build.VERSION.SDK_INT >= 29) {
+            powerManager?.currentThermalStatus ?: 0
+        } else {
+            0
+        }
+        val workPolicy = AdaptiveVisionPolicy.forThermalStatus(thermalStatus)
+        if (workPolicy.pauseInference) return
+        val interval = AdaptiveVisionPolicy.frameIntervalMs(
+            baseInterval,
+            thermalStatus,
+            profile.mode == ScanMode.LOW_RAM
+        )
         if (now - lastVisionMs < interval) return
         lastVisionMs = now
 
@@ -608,7 +681,11 @@ class MainActivity : ComponentActivity() {
             visionCore.process(
                 input,
                 VisionRequest(
-                    capabilities = setOf(visionCapability),
+                    capabilities = setOf(
+                        VisionCapability.OBJECT_DETECTION,
+                        VisionCapability.TEXT_RECOGNITION,
+                        VisionCapability.BARCODE_SCANNING
+                    ),
                     minimumConfidence = 0.35f,
                     rotationDegrees = 0
                 )
@@ -617,16 +694,10 @@ class MainActivity : ComponentActivity() {
                 if (isFinishing || isDestroyed) return@process
                 visionOverlay.setResult(result, frameWidth, frameHeight)
                 if (!scanning) {
-                    val summary = when (visionCapability) {
-                        VisionCapability.OBJECT_DETECTION ->
-                            result.detections.size.toString() + " objects"
-                        VisionCapability.TEXT_RECOGNITION ->
-                            result.text.size.toString() + " text blocks"
-                        VisionCapability.BARCODE_SCANNING ->
-                            result.barcodes.size.toString() + " codes"
-                        else -> "Vision ready"
-                    }
-                    scanStatus.text = "Vision Core • " + summary + " • " +
+                    val summary = result.detections.size.toString() + " objects • " +
+                        result.text.size.toString() + " text • " +
+                        result.barcodes.size.toString() + " QR/barcodes"
+                    scanStatus.text = "AI Auto • " + summary + " • " +
                         result.processingTimeMs + "ms"
                 }
             }
