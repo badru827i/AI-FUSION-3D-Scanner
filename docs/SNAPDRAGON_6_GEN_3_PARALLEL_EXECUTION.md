@@ -5,12 +5,12 @@
 Use the phone's heterogeneous compute resources instead of treating the CPU as the main inference engine:
 
 - CPU: orchestration, camera/session state, task dispatch, result fusion and fallback.
-- Qualcomm Hexagon: neural-network inference through a verified Qualcomm QNN backend when the device runtime exposes a compatible backend.
+- Qualcomm Hexagon: neural-network inference through QNN HTP when the Android runtime exposes a compatible device and the model graph is accepted.
 - Adreno GPU: GPU inference or image-processing kernels through a verified GPU delegate/backend.
 - Camera ISP: camera sensor processing before frames enter the app.
 - System memory: bounded frame/result exchange; avoid copying full-resolution frames between every stage.
 
-This is a capability-driven design. A Snapdragon 6 Gen 3 product brief identifies Hexagon AI hardware, but the Android app must still probe the installed driver/runtime. A chipset name alone is not proof that a particular app can execute a model on the NPU.
+This is a capability-driven design. A chipset name alone is not proof that a particular app can execute a model on the NPU. Runtime probing and device testing remain mandatory.
 
 ## Proposed live pipeline
 
@@ -20,7 +20,7 @@ The dispatcher may submit independent work from the same frame concurrently when
 
 | Work item | Preferred execution | Fallback |
 | --- | --- | --- |
-| Object detector (YOLOX or replacement) | Hexagon via QNN, if verified | Adreno GPU delegate, then CPU/XNNPACK |
+| Object detector (YOLOX) | Hexagon via QNN HTP, if verified | XNNPACK, NNAPI, CPU |
 | Depth model | GPU or Hexagon, according to model/backend support | CPU |
 | Resize, color conversion, optical flow | Adreno GPU where an efficient backend exists | CPU / platform image pipeline |
 | OCR and QR | ML Kit's supported on-device runtime | Skip/defer under thermal pressure |
@@ -38,15 +38,21 @@ The table is a routing policy, not a claim that all listed accelerators are alre
 6. Adapt input resolution and inference cadence using measured latency, memory pressure, battery state and Android thermal status.
 7. Keep CPU/XNNPACK as a reliable compatibility path.
 
-## Backend integration gates
+## Backend integration
 
-### Hexagon / QNN
+### Hexagon / QNN HTP
 
-- Add a QNN execution provider only after confirming the exact ONNX Runtime/QNN package, ABI, QNN libraries and Qualcomm driver are compatible with the target phone.
-- Probe provider availability at runtime and run a small model warm-up/inference.
-- Record the actual provider used; a successful session creation alone is not sufficient proof that every graph node ran on the NPU.
-- Inspect execution-provider partitioning/fallback so unsupported operators do not silently move most of the graph to CPU.
-- If the QNN runtime or driver is missing/incompatible, report NPU unavailable and continue safely.
+The Android detector path now attempts the Qualcomm standalone QNN plugin before the CPU-oriented paths:
+
+- ONNX Runtime Android `1.30.0`.
+- Qualcomm QNN plugin `com.qualcomm.qti:onnxruntime-android-qnn:2.9.0`.
+- Qualcomm runtime `com.qualcomm.qti:qnn-runtime:2.53.0`.
+- QNN attempt is restricted to Android API 27+ and ARM64.
+- The app registers `QNNExecutionProvider`, probes `OrtEnvironment.epDevices`, and requests `backend_type=htp`.
+- The detector disables ONNX Runtime CPU EP fallback for this QNN session. If the provider/device is missing or the graph cannot initialize without CPU fallback, it records the reason and tries the next backend.
+- The optional `libcdsprpc.so` native-library declaration allows Qualcomm-capable Android builds to expose FastRPC without making that library mandatory on other phones.
+
+The QNN label is selected only after the HTP session is created with CPU EP fallback disabled. It is still a runtime selection signal, not a replacement for on-device profiling or sustained inference validation. The Galaxy A27 5G has not yet been physically tested in this development environment.
 
 ### Adreno GPU
 
@@ -55,9 +61,11 @@ The table is a routing policy, not a claim that all listed accelerators are alre
 - Do not describe NNAPI as a guaranteed Adreno route; NNAPI may select different vendor devices or fall back.
 - Measure GPU delegate setup cost, frame latency, memory use and thermal behavior.
 
+The YOLOX ONNX detector does not yet have a verified Adreno execution path. The current QNN integration targets Hexagon HTP first, then uses XNNPACK/NNAPI/CPU fallback.
+
 ### CPU
 
-- Keep XNNPACK/CPU as the baseline and final fallback.
+- Keep XNNPACK/CPU as the compatibility path.
 - Use a small bounded thread count so CPU preprocessing and orchestration remain responsive while accelerators run.
 
 ## Thermal and memory policy
@@ -86,7 +94,7 @@ A developer diagnostics screen should show CPU, GPU, NPU and ISP as `available /
 ## Acceptance tests
 
 1. Provider probe reports the actual available backends on the Galaxy A27 5G / Snapdragon 6 Gen 3.
-2. A test model is run through QNN and its provider assignment is verified from runtime diagnostics.
+2. A test model is run through QNN HTP and its provider assignment is verified from runtime diagnostics.
 3. A compatible TFLite model is run through the Adreno GPU delegate and compared with CPU output within a defined tolerance.
 4. Detector and depth tasks can overlap without unbounded queue growth or stale-result overlays.
 5. Forced backend failures fall back to the next verified backend without crashing the camera.
@@ -100,11 +108,14 @@ Implemented in this branch:
 - A pure thermal policy maps Android thermal status to a slower inference cadence and pauses inference at shutdown-level status.
 - MainActivity reads Android thermal status on API 29+ and applies the adaptive cadence; older Android versions use the normal conservative baseline.
 - Unit tests cover normal, severe, critical, low-RAM and maximum-cadence policy behavior.
+- YOLOX now attempts Qualcomm QNN HTP first on Android API 27+ ARM64, then falls back to XNNPACK, NNAPI and CPU.
+- QNN integration uses the official Android plugin helpers and optional FastRPC native-library declaration.
 
-Not yet implemented or verified:
-- Qualcomm QNN / Hexagon execution provider and actual NPU graph placement.
-- Verified Adreno delegate execution for the object detector. The existing MiDaS depth engine already tries NNAPI and then the TFLite GPU delegate, but NNAPI does not prove NPU use.
-- Runtime backend telemetry, sustained device benchmarks and simultaneous end-to-end detection + depth validation on the Galaxy A27 5G.
+Not yet verified:
+- Dependency resolution and Android build for the new QNN artifacts.
+- QNN HTP availability and real detector inference on the Galaxy A27 5G.
+- Verified Adreno delegate execution for YOLOX. The depth engine's NNAPI/GPU path still needs on-device profiling.
+- Runtime backend telemetry, sustained device benchmarks and simultaneous end-to-end detection + depth validation.
 - ISP telemetry; camera ISP remains managed by the camera platform.
 
-The current YOLOX ONNX path still attempts XNNPACK and then best-effort NNAPI/CPU according to its existing adapter. Do not label XNNPACK as NPU or GPU execution.
+Do not mark NPU or GPU acceleration as active until the corresponding device-side test and backend trace pass.
