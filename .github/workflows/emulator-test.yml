@@ -63,6 +63,8 @@ jobs:
           SIZE=$(stat -c%s "$MODEL")
           test "$SIZE" -gt 3000000
           test "$SIZE" -lt 5000000
+          SHA=$(sha256sum "$MODEL" | cut -d' ' -f1)
+          test "$SHA" = "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d"
           curl --fail --show-error --location --retry 3 -o app/src/main/assets/YOLOX-APACHE-2.0.txt "https://www.apache.org/licenses/LICENSE-2.0.txt"
           test -s app/src/main/assets/YOLOX-APACHE-2.0.txt
 
