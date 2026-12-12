@@ -66,6 +66,7 @@ class VisionCore private constructor(
         val detections = mutableListOf<VisionDetection>()
         val text = mutableListOf<VisionText>()
         val barcodes = mutableListOf<VisionBarcode>()
+        var depth: VisionDepth? = null
         val errors = mutableMapOf<VisionCapability, String>()
         val finishedCapabilities = mutableSetOf<VisionCapability>()
 
@@ -78,6 +79,7 @@ class VisionCore private constructor(
                         detections += output.detections
                         text += output.text
                         barcodes += output.barcodes
+                        if (output.depth != null) depth = output.depth
                     },
                     onFailure = { error ->
                         errors[capability] = error.message ?: error.javaClass.simpleName
@@ -91,6 +93,7 @@ class VisionCore private constructor(
                         detections = detections.toList(),
                         text = text.toList(),
                         barcodes = barcodes.toList(),
+                        depth = depth,
                         unsupportedCapabilities = unsupported,
                         errors = errors.toMap()
                     )
