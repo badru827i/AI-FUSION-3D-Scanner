@@ -48,6 +48,10 @@ jobs:
           test "$SIZE" -gt 3000000
           test "$SIZE" -lt 5000000
           ls -lh "$MODEL"
+          curl --fail --show-error --location --retry 3 \
+            -o app/src/main/assets/YOLOX-APACHE-2.0.txt \
+            "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          test -s app/src/main/assets/YOLOX-APACHE-2.0.txt
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
