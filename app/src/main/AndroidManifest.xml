@@ -12,6 +12,10 @@
         android:label="AI-FUSION Universal Scanner"
         android:supportsRtl="true"
         android:theme="@style/Theme.AIFusionScanner">
+        <!-- Optional Qualcomm FastRPC library: non-Qualcomm devices remain installable. -->
+        <uses-native-library
+            android:name="libcdsprpc.so"
+            android:required="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
