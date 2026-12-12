@@ -27,6 +27,7 @@ internal class YoloXNanoModule(context: Context) : VisionModule {
 
     private val env = OrtEnvironment.getEnvironment()
     private val session: OrtSession
+    private val sessionOptions: OrtSession.SessionOptions
     val runtimeLabel: String
     private val inputName: String
     private val outputName: String
@@ -36,6 +37,7 @@ internal class YoloXNanoModule(context: Context) : VisionModule {
         require(modelBytes.size in 2_000_000..5_000_000) { "YOLOX-Nano model asset has an unexpected size" }
 
         var selected: OrtSession? = null
+        var selectedOptions: OrtSession.SessionOptions? = null
         var selectedRuntime = "ONNX Runtime CPU"
         if (android.os.Build.VERSION.SDK_INT >= 26) {
             val xnnOptions = OrtSession.SessionOptions()
@@ -43,10 +45,9 @@ internal class YoloXNanoModule(context: Context) : VisionModule {
                 xnnOptions.setIntraOpNumThreads(2)
                 xnnOptions.addXnnpack(emptyMap())
                 selected = env.createSession(modelBytes, xnnOptions)
+                selectedOptions = xnnOptions
                 selectedRuntime = "ONNX Runtime XNNPACK"
             } catch (_: Throwable) {
-                // Try the next portable provider.
-            } finally {
                 runCatching { xnnOptions.close() }
             }
         }
@@ -56,10 +57,10 @@ internal class YoloXNanoModule(context: Context) : VisionModule {
                 nnapiOptions.setIntraOpNumThreads(2)
                 nnapiOptions.addNnapi()
                 selected = env.createSession(modelBytes, nnapiOptions)
+                selectedOptions = nnapiOptions
                 selectedRuntime = "ONNX Runtime NNAPI requested"
             } catch (_: Throwable) {
                 // NNAPI may not be available on this device or Android release.
-            } finally {
                 runCatching { nnapiOptions.close() }
             }
         }
@@ -68,12 +69,15 @@ internal class YoloXNanoModule(context: Context) : VisionModule {
             try {
                 cpuOptions.setIntraOpNumThreads(2)
                 selected = env.createSession(modelBytes, cpuOptions)
+                selectedOptions = cpuOptions
                 selectedRuntime = "ONNX Runtime CPU"
-            } finally {
+            } catch (error: Throwable) {
                 runCatching { cpuOptions.close() }
+                throw error
             }
         }
         session = selected ?: error("Could not initialize ONNX Runtime session")
+        sessionOptions = selectedOptions ?: error("ONNX Runtime session options are missing")
         runtimeLabel = selectedRuntime
         inputName = session.inputNames.firstOrNull() ?: error("YOLOX model input is missing")
         outputName = session.outputNames.firstOrNull() ?: error("YOLOX model output is missing")
@@ -217,7 +221,9 @@ internal class YoloXNanoModule(context: Context) : VisionModule {
     }
 
     override fun close() {
+        // ONNX Runtime requires SessionOptions to outlive the session created from them.
         runCatching { session.close() }
+        runCatching { sessionOptions.close() }
     }
 
     companion object {
