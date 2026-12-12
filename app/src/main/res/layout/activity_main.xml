@@ -11,14 +11,6 @@
         app:implementationMode="performance"
         app:scaleType="fillCenter" />
 
-    <com.aifusion.scanner.TrackingOverlayView
-        android:id="@+id/trackingOverlay"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="4dp"
-        android:clickable="true"
-        android:focusable="true" />
-
     <com.aifusion.scanner.VisionOverlayView
         android:id="@+id/visionOverlay"
         android:layout_width="match_parent"
@@ -175,18 +167,6 @@
             android:textColor="#FFFFFFFF"
             android:textSize="12sp" />
     </LinearLayout>
-
-    <Button
-        android:id="@+id/trackingLock"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="82dp"
-        android:elevation="10dp"
-        android:backgroundTint="#D9182530"
-        android:text="Lock Target"
-        android:textAllCaps="false"
-        android:textColor="#FFFFFFFF" />
 
     <Button
         android:id="@+id/startScan"
