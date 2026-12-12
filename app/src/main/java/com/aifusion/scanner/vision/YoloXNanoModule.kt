@@ -6,9 +6,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.os.Build
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import ai.onnxruntime.qnnpluginep.getEpName as getQnnPluginEpName
+import ai.onnxruntime.qnnpluginep.getLibraryPath as getQnnPluginEpLibraryPath
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -17,9 +20,12 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * YOLOX-Nano ONNX provider. Uses the Apache-2.0 COCO-80 model asset when present.
- * XNNPACK is attempted first; NNAPI is a best-effort fallback on Android 8.1-14,
- * followed by the portable CPU execution provider.
+ * YOLOX-Nano ONNX provider.
+ *
+ * Backend order on supported Qualcomm ARM64 devices:
+ * QNN HTP (Hexagon NPU) -> XNNPACK -> NNAPI -> CPU.
+ * QNN is accepted only when the plugin exposes an HTP device and a session is created
+ * with CPU EP fallback disabled. This prevents a CPU-only session being mislabeled as NPU.
  */
 internal class YoloXNanoModule(context: Context) : VisionModule {
     override val capability = VisionCapability.OBJECT_DETECTION
@@ -28,18 +34,25 @@ internal class YoloXNanoModule(context: Context) : VisionModule {
     private val env = OrtEnvironment.getEnvironment()
     private val session: OrtSession
     private val sessionOptions: OrtSession.SessionOptions
+    private val qnnProviderRegistered: Boolean
     val runtimeLabel: String
     private val inputName: String
     private val outputName: String
+    private var qnnUnavailableReason = "QNN is not supported on this Android ABI/API level"
 
     init {
         val modelBytes = context.applicationContext.assets.open(MODEL_ASSET).use { it.readBytes() }
-        require(modelBytes.size in 2_000_000..5_000_000) { "YOLOX-Nano model asset has an unexpected size" }
+        require(modelBytes.size in 2_000_000..5_000_000) {
+            "YOLOX-Nano model asset has an unexpected size"
+        }
 
-        var selected: OrtSession? = null
-        var selectedOptions: OrtSession.SessionOptions? = null
-        var selectedRuntime = "ONNX Runtime CPU"
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
+        val qnn = createQnnSession(modelBytes)
+        var selected: OrtSession? = qnn?.session
+        var selectedOptions: OrtSession.SessionOptions? = qnn?.options
+        var selectedRuntime = qnn?.runtime ?: "ONNX Runtime CPU"
+        qnnProviderRegistered = qnn?.registered ?: false
+
+        if (selected == null && Build.VERSION.SDK_INT >= 26) {
             val xnnOptions = OrtSession.SessionOptions()
             try {
                 xnnOptions.setIntraOpNumThreads(2)
@@ -51,7 +64,7 @@ internal class YoloXNanoModule(context: Context) : VisionModule {
                 runCatching { xnnOptions.close() }
             }
         }
-        if (selected == null && android.os.Build.VERSION.SDK_INT in 27..34) {
+        if (selected == null && Build.VERSION.SDK_INT >= 27) {
             val nnapiOptions = OrtSession.SessionOptions()
             try {
                 nnapiOptions.setIntraOpNumThreads(2)
@@ -60,7 +73,6 @@ internal class YoloXNanoModule(context: Context) : VisionModule {
                 selectedOptions = nnapiOptions
                 selectedRuntime = "ONNX Runtime NNAPI requested"
             } catch (_: Throwable) {
-                // NNAPI may not be available on this device or Android release.
                 runCatching { nnapiOptions.close() }
             }
         }
@@ -73,14 +85,87 @@ internal class YoloXNanoModule(context: Context) : VisionModule {
                 selectedRuntime = "ONNX Runtime CPU"
             } catch (error: Throwable) {
                 runCatching { cpuOptions.close() }
+                if (qnnProviderRegistered) {
+                    runCatching {
+                        env.unregisterExecutionProviderLibrary(QNN_EP_REGISTRATION_NAME)
+                    }
+                }
                 throw error
             }
         }
         session = selected ?: error("Could not initialize ONNX Runtime session")
         sessionOptions = selectedOptions ?: error("ONNX Runtime session options are missing")
-        runtimeLabel = selectedRuntime
+        runtimeLabel = if (qnn == null) {
+            "$selectedRuntime (QNN unavailable: $qnnUnavailableReason)"
+        } else {
+            selectedRuntime
+        }
         inputName = session.inputNames.firstOrNull() ?: error("YOLOX model input is missing")
         outputName = session.outputNames.firstOrNull() ?: error("YOLOX model output is missing")
+    }
+
+    private data class QnnSessionSelection(
+        val session: OrtSession,
+        val options: OrtSession.SessionOptions,
+        val runtime: String,
+        val registered: Boolean
+    )
+
+    /**
+     * QNN's Android package is ARM64-only and its HTP backend requires Android 8.1+.
+     * A successful provider session with CPU EP fallback disabled is required before
+     * reporting the NPU as selected. Unknown SoC/driver/operator failures fall through.
+     */
+    private fun createQnnSession(modelBytes: ByteArray): QnnSessionSelection? {
+        if (Build.VERSION.SDK_INT < 27) {
+            qnnUnavailableReason = "HTP requires Android 8.1/API 27 or newer"
+            return null
+        }
+        if (Build.SUPPORTED_ABIS.none { it == "arm64-v8a" }) {
+            qnnUnavailableReason = "QNN Android runtime is ARM64-only"
+            return null
+        }
+
+        var registered = false
+        var options: OrtSession.SessionOptions? = null
+        try {
+            env.registerExecutionProviderLibrary(
+                QNN_EP_REGISTRATION_NAME,
+                getQnnPluginEpLibraryPath()
+            )
+            registered = true
+
+            val qnnDevices = env.epDevices.filter { it.epName == getQnnPluginEpName() }
+            if (qnnDevices.isEmpty()) {
+                qnnUnavailableReason = "QNN plugin loaded but no compatible HTP device was exposed"
+                env.unregisterExecutionProviderLibrary(QNN_EP_REGISTRATION_NAME)
+                return null
+            }
+
+            options = OrtSession.SessionOptions()
+            options.setIntraOpNumThreads(2)
+            options.addExecutionProvider(qnnDevices, mapOf("backend_type" to "htp"))
+            // Do not silently accept a CPU-only or partially CPU-fallback session as NPU.
+            options.addConfigEntry("session.disable_cpu_ep_fallback", "1")
+
+            val qnnSession = env.createSession(modelBytes, options)
+            return QnnSessionSelection(
+                session = qnnSession,
+                options = options,
+                runtime = "Qualcomm QNN HTP (Hexagon NPU)",
+                registered = true
+            )
+        } catch (error: Throwable) {
+            qnnUnavailableReason = error.message?.take(180)
+                ?: error.javaClass.simpleName
+            runCatching { options?.close() }
+            if (registered) {
+                runCatching {
+                    env.unregisterExecutionProviderLibrary(QNN_EP_REGISTRATION_NAME)
+                }
+            }
+            return null
+        }
     }
 
     @Synchronized
@@ -95,12 +180,7 @@ internal class YoloXNanoModule(context: Context) : VisionModule {
                 val canvas = Canvas(letterboxed)
                 canvas.drawColor(Color.rgb(114, 114, 114))
                 val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-                canvas.drawBitmap(
-                    source,
-                    null,
-                    Rect(0, 0, resizedWidth, resizedHeight),
-                    paint
-                )
+                canvas.drawBitmap(source, null, Rect(0, 0, resizedWidth, resizedHeight), paint)
 
                 val pixels = IntArray(INPUT_SIZE * INPUT_SIZE)
                 letterboxed.getPixels(pixels, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE)
@@ -221,12 +301,18 @@ internal class YoloXNanoModule(context: Context) : VisionModule {
     }
 
     override fun close() {
-        // ONNX Runtime requires SessionOptions to outlive the session created from them.
+        // Session/options must be released before unloading the QNN plugin library.
         runCatching { session.close() }
         runCatching { sessionOptions.close() }
+        if (qnnProviderRegistered) {
+            runCatching {
+                env.unregisterExecutionProviderLibrary(QNN_EP_REGISTRATION_NAME)
+            }
+        }
     }
 
     companion object {
+        private const val QNN_EP_REGISTRATION_NAME = "QNNExecutionProvider"
         private const val MODEL_ASSET = "yolox_nano.onnx"
         private const val INPUT_SIZE = 416
         private const val OUTPUT_CHANNELS = 85
