@@ -51,6 +51,21 @@ jobs:
           test "$SHA" = "bec9bce704789e504ec306196fcb0aabe90fd25c2b9d7db382339741950890ca"
           echo "Verified depth model ($SIZE bytes, SHA256 $SHA)"
 
+      - name: Download Apache-2.0 YOLOX-Nano detector
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets
+          MODEL="app/src/main/assets/yolox_nano.onnx"
+          URL="https://huggingface.co/inference4j/yolox-nano/resolve/4c44ccc/model.onnx?download=true"
+          curl --fail --show-error --location --retry 5 --retry-delay 2 --connect-timeout 20 --max-time 300 -o "$MODEL" "$URL"
+          test -s "$MODEL"
+          SIZE=$(stat -c%s "$MODEL")
+          test "$SIZE" -gt 3000000
+          test "$SIZE" -lt 5000000
+          curl --fail --show-error --location --retry 3 -o app/src/main/assets/YOLOX-APACHE-2.0.txt "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          test -s app/src/main/assets/YOLOX-APACHE-2.0.txt
+
       - name: Run instrumented tests on Android emulator
         id: emulator-tests
         uses: reactivecircus/android-emulator-runner@v2
