@@ -5,17 +5,26 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Unified on-device vision facade. Modules can be replaced or extended without changing
- * the calling app. The caller owns the Bitmap and must not recycle it before callback.
+ * Unified on-device vision facade. Independent capabilities are dispatched to a bounded
+ * worker pool so synchronous model adapters do not serialize otherwise independent work.
+ * The caller owns the Bitmap and must not recycle it before callback.
  */
 class VisionCore private constructor(
     context: Context,
     initialModules: List<VisionModule>
 ) : AutoCloseable {
     private val callbackExecutor: Executor = ContextCompat.getMainExecutor(context.applicationContext)
+    private val workerPool: ExecutorService = Executors.newFixedThreadPool(
+        PARALLEL_CAPABILITY_WORKERS
+    ) { runnable ->
+        Thread(runnable, "AI-FUSION-Vision").apply { priority = Thread.NORM_PRIORITY }
+    }
     private val router = VisionModuleRouter(initialModules)
     @Volatile private var closed = false
 
@@ -26,8 +35,9 @@ class VisionCore private constructor(
     }
 
     /**
-     * Runs the highest-priority provider for each requested capability, falling back when it fails.
-     * Asynchronous providers may overlap; completion is delivered once on the main thread.
+     * Independent requested capabilities are dispatched concurrently. A capability uses
+     * its priority-ordered provider chain; fallback stays on that capability's worker.
+     * Completion is delivered once on the main thread after all capabilities finish.
      */
     fun process(
         bitmap: Bitmap,
@@ -36,17 +46,10 @@ class VisionCore private constructor(
     ) {
         check(!closed) { "VisionCore is closed" }
         val startedAt = SystemClock.elapsedRealtime()
-        val requested = request.capabilities
-        if (requested.isEmpty()) {
-            callbackExecutor.execute {
-                callback(VisionFrameResult(SystemClock.elapsedRealtime(), 0L))
-            }
-            return
-        }
-
-        val providers = requested.associateWith { router.resolveAll(it) }
+        val providers = request.capabilities.associateWith { router.resolveAll(it) }
         val unsupported = providers.filterValues { it.isEmpty() }.keys
         val active = providers.filterValues { it.isNotEmpty() }
+
         if (active.isEmpty()) {
             callbackExecutor.execute {
                 callback(
@@ -102,7 +105,11 @@ class VisionCore private constructor(
             finalResult?.let { value -> callbackExecutor.execute { callback(value) } }
         }
 
-        fun runProvider(capability: VisionCapability, candidates: List<VisionModule>, index: Int) {
+        fun runProvider(
+            capability: VisionCapability,
+            candidates: List<VisionModule>,
+            index: Int
+        ) {
             val module = candidates[index]
             try {
                 module.process(
@@ -111,7 +118,6 @@ class VisionCore private constructor(
                     if (result.isSuccess || index == candidates.lastIndex) {
                         finishOne(capability, result)
                     } else {
-                        // If a preferred model fails on this device/frame, try the next provider.
                         runProvider(capability, candidates, index + 1)
                     }
                 }
@@ -124,18 +130,30 @@ class VisionCore private constructor(
             }
         }
 
-        active.forEach { (capability, candidates) -> runProvider(capability, candidates, 0) }
+        active.forEach { (capability, candidates) ->
+            try {
+                workerPool.execute { runProvider(capability, candidates, 0) }
+            } catch (_: RejectedExecutionException) {
+                finishOne(
+                    capability,
+                    Result.failure(IllegalStateException("Vision worker queue is unavailable"))
+                )
+            }
+        }
     }
 
     override fun close() {
         if (closed) return
         closed = true
+        workerPool.shutdownNow()
         router.allModules().distinct().forEach {
             runCatching { it.close() }
         }
     }
 
     companion object {
+        private const val PARALLEL_CAPABILITY_WORKERS = 3
+
         /** Creates the built-in ML Kit modules. Heavy optional models are not loaded by default. */
         fun create(context: Context): VisionCore = VisionCore(
             context.applicationContext,
