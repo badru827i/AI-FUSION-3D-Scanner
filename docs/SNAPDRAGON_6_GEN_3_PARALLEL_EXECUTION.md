@@ -111,9 +111,11 @@ Implemented in this branch:
 - YOLOX now attempts Qualcomm QNN HTP first on Android API 27+ ARM64, then falls back to XNNPACK, NNAPI and CPU.
 - The depth model now prefers the TFLite GPU delegate before NNAPI, so camera-frame depth work can overlap with asynchronous QNN detector work.
 - QNN integration uses the official Android plugin helpers and optional FastRPC native-library declaration.
+- Android minSdk is set to API 27 to match the standalone QNN Android plugin's manifest requirement.
+- The scanner status line reports the selected detector runtime, selected depth delegate, CPU orchestration/fallback role, Android thermal status and camera capability summary without inventing utilization percentages.
 
 Not yet verified:
-- Dependency resolution and Android build for the new QNN artifacts.
+- Full Android build and APK packaging after aligning minSdk with API 27.
 - QNN HTP availability and real detector inference on the Galaxy A27 5G.
 - Adreno hardware identity and sustained GPU delegate execution on the Galaxy A27 5G; the depth model now prefers TFLite GPU before NNAPI but has not been profiled on-device.
 - Runtime backend telemetry, sustained device benchmarks and simultaneous end-to-end detection + depth validation.
