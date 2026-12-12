@@ -26,8 +26,8 @@ class VisionCore private constructor(
     }
 
     /**
-     * Runs the best registered module for each requested capability.
-     * Requested modules execute concurrently; completion is delivered once on the main thread.
+     * Runs the highest-priority provider for each requested capability, falling back when it fails.
+     * Asynchronous providers may overlap; completion is delivered once on the main thread.
      */
     fun process(
         bitmap: Bitmap,
