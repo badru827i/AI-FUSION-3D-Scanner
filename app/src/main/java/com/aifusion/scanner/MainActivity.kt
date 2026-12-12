@@ -577,6 +577,8 @@ class MainActivity : ComponentActivity() {
         if (now - lastVisionMs < interval) return
         lastVisionMs = now
 
+        val frameWidth = source.width
+        val frameHeight = source.height
         val input = try {
             source.copy(Bitmap.Config.ARGB_8888, false)
         } catch (t: Throwable) {
@@ -594,7 +596,7 @@ class MainActivity : ComponentActivity() {
             ) { result ->
                 if (!input.isRecycled) input.recycle()
                 if (isFinishing || isDestroyed) return@process
-                visionOverlay.setResult(result, source.width, source.height)
+                visionOverlay.setResult(result, frameWidth, frameHeight)
                 if (!scanning) {
                     val summary = when (visionCapability) {
                         VisionCapability.OBJECT_DETECTION ->
