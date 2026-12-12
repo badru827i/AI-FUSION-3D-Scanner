@@ -67,10 +67,12 @@ class VisionCore private constructor(
         val text = mutableListOf<VisionText>()
         val barcodes = mutableListOf<VisionBarcode>()
         val errors = mutableMapOf<VisionCapability, String>()
+        val finishedCapabilities = mutableSetOf<VisionCapability>()
 
         fun finishOne(capability: VisionCapability, result: Result<VisionModuleOutput>) {
             var finalResult: VisionFrameResult? = null
             synchronized(lock) {
+                if (!finishedCapabilities.add(capability)) return
                 result.fold(
                     onSuccess = { output ->
                         detections += output.detections
