@@ -289,9 +289,14 @@ class MainActivity : ComponentActivity() {
     private fun refreshComputeStatus() {
         if (!::deviceStatus.isInitialized || !::profile.isInitialized || !::depthAi.isInitialized) return
         val thermal = thermalStatusLabel(currentThermalStatus())
+        val npuStatus = if (detectorBackendLabel.contains("QNN HTP", ignoreCase = true)) {
+            "QNN HTP selected"
+        } else {
+            "not selected (" + detectorBackendLabel + ")"
+        }
         val status = "AI-FUSION • " + SmartDeviceEngine.summary(profile) +
-            " • NPU: " + detectorBackendLabel +
-            " • GPU: " + depthAi.backend +
+            " • NPU: " + npuStatus +
+            " • Depth backend: " + depthAi.backend +
             " • CPU: orchestration/fallback" +
             " • Thermal: " + thermal +
             " • " + CameraCapabilityProbe.summary(this)
