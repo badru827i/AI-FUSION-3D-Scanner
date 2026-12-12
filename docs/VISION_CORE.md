@@ -4,6 +4,7 @@ Vision Core is the app-facing computer-vision facade for AI-FUSION Scanner. It n
 
 ## Current built-in providers
 
+- YOLOX-Nano (Apache-2.0 COCO-80 ONNX): preferred object detector when the model asset is present; XNNPACK is attempted first, NNAPI is best-effort on Android 8.1–14, and CPU is the portable fallback.
 - ML Kit Object Detection: streaming-mode detection, labels, confidence and tracking IDs.
 - ML Kit Text Recognition: Latin-script OCR blocks.
 - ML Kit Barcode Scanning: all formats supported by the installed ML Kit barcode SDK.
@@ -35,7 +36,9 @@ vision.close()
 
 The caller owns the Bitmap and must keep it alive until the callback is delivered. Do not recycle or mutate it while inference is in progress. Close VisionCore when its owner is destroyed.
 
-## Extending with YOLO or another model
+## Extending with another model
+
+YOLOX-Nano is registered as a higher-priority provider when its CI-downloaded asset is present. If it fails on a frame, Vision Core tries the next provider (ML Kit). The model is not open-vocabulary and recognizes its COCO-80 training classes.
 
 Implement `VisionModule`, declare the capability it provides, and register it with `registerModule`. A higher-priority provider is selected ahead of the built-in fallback.
 
@@ -54,7 +57,7 @@ class MyYoloModule : VisionModule {
 }
 ```
 
-The core deliberately does not bundle model weights. The next integration phase can add a tested, appropriately licensed YOLO model and a LiteRT/ONNX runtime adapter without changing the app-facing result API.
+The YOLOX-Nano model is downloaded during the Android CI build from a pinned Hugging Face revision and packaged into the APK. Local builds without that optional asset continue to use ML Kit.
 
 ## Runtime behavior and current scope
 
@@ -69,4 +72,4 @@ The core deliberately does not bundle model weights. The next integration phase 
 
 - The current object detector uses ML Kit's general on-device detector and its supported label set; it is not open-vocabulary recognition.
 - OCR currently uses ML Kit's Latin recognizer.
-- Model loading, device benchmarking, thermal scheduling, YOLO, segmentation and a new depth provider are follow-up work.
+- Live YOLOX-Nano detection is integrated; device benchmarking, adaptive thermal scheduling, segmentation and a dedicated depth provider remain follow-up work.
