@@ -1,0 +1,130 @@
+package com.aifusion.scanner.vision
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Unified on-device vision facade. Modules can be replaced or extended without changing
+ * the calling app. The caller owns the Bitmap and must not recycle it before callback.
+ */
+class VisionCore private constructor(
+    context: Context,
+    initialModules: List<VisionModule>
+) : AutoCloseable {
+    private val callbackExecutor: Executor = ContextCompat.getMainExecutor(context.applicationContext)
+    private val router = VisionModuleRouter(initialModules)
+    @Volatile private var closed = false
+
+    /** Register a custom model adapter, for example a YOLO/ONNX detector. */
+    fun registerModule(module: VisionModule) {
+        check(!closed) { "VisionCore is closed" }
+        router.register(module)
+    }
+
+    /**
+     * Runs the best registered module for each requested capability.
+     * Requested modules execute concurrently; completion is delivered once on the main thread.
+     */
+    fun process(
+        bitmap: Bitmap,
+        request: VisionRequest = VisionRequest(),
+        callback: (VisionFrameResult) -> Unit
+    ) {
+        check(!closed) { "VisionCore is closed" }
+        val startedAt = SystemClock.elapsedRealtime()
+        val requested = request.capabilities
+        if (requested.isEmpty()) {
+            callbackExecutor.execute {
+                callback(VisionFrameResult(SystemClock.elapsedRealtime(), 0L))
+            }
+            return
+        }
+
+        val selected = requested.associateWith { router.resolve(it) }
+        val unsupported = selected.filterValues { it == null }.keys
+        val active = selected.filterValues { it != null }
+        if (active.isEmpty()) {
+            callbackExecutor.execute {
+                callback(
+                    VisionFrameResult(
+                        timestampElapsedMs = SystemClock.elapsedRealtime(),
+                        processingTimeMs = SystemClock.elapsedRealtime() - startedAt,
+                        unsupportedCapabilities = unsupported
+                    )
+                )
+            }
+            return
+        }
+
+        val lock = Any()
+        val completed = AtomicBoolean(false)
+        var remaining = active.size
+        val detections = mutableListOf<VisionDetection>()
+        val text = mutableListOf<VisionText>()
+        val barcodes = mutableListOf<VisionBarcode>()
+        val errors = mutableMapOf<VisionCapability, String>()
+
+        fun finishOne(capability: VisionCapability, result: Result<VisionModuleOutput>) {
+            var finalResult: VisionFrameResult? = null
+            synchronized(lock) {
+                result.fold(
+                    onSuccess = { output ->
+                        detections += output.detections
+                        text += output.text
+                        barcodes += output.barcodes
+                    },
+                    onFailure = { error ->
+                        errors[capability] = error.message ?: error.javaClass.simpleName
+                    }
+                )
+                remaining--
+                if (remaining == 0 && completed.compareAndSet(false, true)) {
+                    finalResult = VisionFrameResult(
+                        timestampElapsedMs = SystemClock.elapsedRealtime(),
+                        processingTimeMs = SystemClock.elapsedRealtime() - startedAt,
+                        detections = detections.toList(),
+                        text = text.toList(),
+                        barcodes = barcodes.toList(),
+                        unsupportedCapabilities = unsupported,
+                        errors = errors.toMap()
+                    )
+                }
+            }
+            finalResult?.let { value -> callbackExecutor.execute { callback(value) } }
+        }
+
+        active.forEach { (capability, module) ->
+            try {
+                module!!.process(
+                    VisionInput(bitmap, request.rotationDegrees, request.minimumConfidence)
+                ) { result -> finishOne(capability, result) }
+            } catch (error: Throwable) {
+                finishOne(capability, Result.failure(error))
+            }
+        }
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        router.allModules().distinct().forEach {
+            runCatching { it.close() }
+        }
+    }
+
+    companion object {
+        /** Creates the built-in ML Kit modules. Heavy optional models are not loaded by default. */
+        fun create(context: Context): VisionCore = VisionCore(
+            context.applicationContext,
+            listOf(
+                MlKitObjectDetectionModule(),
+                MlKitTextRecognitionModule(),
+                MlKitBarcodeModule()
+            )
+        )
+    }
+}
