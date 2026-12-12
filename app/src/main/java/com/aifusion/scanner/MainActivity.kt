@@ -221,16 +221,18 @@ class MainActivity : ComponentActivity() {
         scanSession = ScanSession(this, profile)
         depthAi = DepthAiEngine(this, profile)
         visionCore = VisionCore.create(this)
-        // Load the optional ONNX model off the camera/UI threads. ML Kit remains the fallback.
-        visionModelExecutor.execute {
-            val yoloModule = runCatching { com.aifusion.scanner.vision.YoloXNanoModule(this) }.getOrNull()
-            if (yoloModule != null) {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        visionCore.registerModule(yoloModule)
-                        deviceStatus.text = deviceStatus.text.toString() + " • YOLOX-Nano ready"
-                    } else {
-                        yoloModule.close()
+        // Keep the larger ONNX runtime off constrained devices; ML Kit remains available there.
+        if (profile.mode != ScanMode.LOW_RAM) {
+            visionModelExecutor.execute {
+                val yoloModule = runCatching { com.aifusion.scanner.vision.YoloXNanoModule(this) }.getOrNull()
+                if (yoloModule != null) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            visionCore.registerModule(yoloModule)
+                            deviceStatus.text = deviceStatus.text.toString() + " • YOLOX-Nano ready"
+                        } else {
+                            yoloModule.close()
+                        }
                     }
                 }
             }
