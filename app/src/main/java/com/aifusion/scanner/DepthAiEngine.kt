@@ -43,29 +43,7 @@ class DepthAiEngine(
 
         val model = loadModel()
 
-        // Try Android's generic NNAPI interface first. Compatible device drivers
-        // may route operations to an NPU, DSP or GPU; NNAPI does not guarantee NPU use.
-        if (android.os.Build.VERSION.SDK_INT >= 27 && profile.mode != ScanMode.LOW_RAM) {
-            var delegate: NnApiDelegate? = null
-            try {
-                val nnDelegate = NnApiDelegate()
-                delegate = nnDelegate
-                val nnOptions = Interpreter.Options().apply {
-                    setNumThreads(4)
-                    addDelegate(nnDelegate)
-                }
-                model.rewind()
-                val candidate = Interpreter(model, nnOptions)
-                candidate.allocateTensors()
-                interpreter = candidate
-                nnApiDelegate = nnDelegate
-                backend = "Android NNAPI"
-            } catch (_: Throwable) {
-                try { delegate?.close() } catch (_: Throwable) {}
-            }
-        }
-
-        // If NNAPI initialization fails, try the portable TFLite GPU delegate.
+        // Prefer the TFLite GPU delegate for depth so QNN HTP detection can run alongside it.
         if (!::interpreter.isInitialized && profile.mode != ScanMode.LOW_RAM) {
             try {
                 val compatibility = CompatibilityList()
@@ -81,7 +59,7 @@ class DepthAiEngine(
                         candidate.allocateTensors()
                         interpreter = candidate
                         gpuDelegate = delegate
-                        backend = "GPU"
+                        backend = "GPU (TFLite delegate)"
                     } catch (_: Throwable) {
                         try {
                             delegate.close()
@@ -93,6 +71,29 @@ class DepthAiEngine(
                 // Fall through to CPU.
             }
         }
+
+        // If the GPU delegate is unavailable, try Android's generic NNAPI interface.
+        // Drivers may route to an NPU, DSP or GPU; NNAPI does not guarantee either.
+        if (android.os.Build.VERSION.SDK_INT >= 27 && profile.mode != ScanMode.LOW_RAM) {
+            var delegate: NnApiDelegate? = null
+            try {
+                val nnDelegate = NnApiDelegate()
+                delegate = nnDelegate
+                val nnOptions = Interpreter.Options().apply {
+                    setNumThreads(4)
+                    addDelegate(nnDelegate)
+                }
+                model.rewind()
+                val candidate = Interpreter(model, nnOptions)
+                candidate.allocateTensors()
+                interpreter = candidate
+                nnApiDelegate = nnDelegate
+                backend = "Android NNAPI (device-selected)"
+            } catch (_: Throwable) {
+                try { delegate?.close() } catch (_: Throwable) {}
+            }
+        }
+
 
         if (!::interpreter.isInitialized) {
             model.rewind()
