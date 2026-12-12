@@ -8,7 +8,7 @@ android {
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         applicationId = "com.aifusion.scanner"
-        minSdk = 26
+        minSdk = 27 // Qualcomm standalone QNN Android plugin requires API 27+
         targetSdk = 35
         versionCode = 10
         versionName = "0.10.0"
