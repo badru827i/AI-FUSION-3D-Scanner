@@ -45,6 +45,8 @@ internal class YoloXNanoModule(context: Context) : VisionModule {
                 selected = env.createSession(modelBytes, xnnOptions)
                 selectedRuntime = "ONNX Runtime XNNPACK"
             } catch (_: Throwable) {
+                // Try the next portable provider.
+            } finally {
                 runCatching { xnnOptions.close() }
             }
         }
@@ -56,6 +58,8 @@ internal class YoloXNanoModule(context: Context) : VisionModule {
                 selected = env.createSession(modelBytes, nnapiOptions)
                 selectedRuntime = "ONNX Runtime NNAPI requested"
             } catch (_: Throwable) {
+                // NNAPI may not be available on this device or Android release.
+            } finally {
                 runCatching { nnapiOptions.close() }
             }
         }
