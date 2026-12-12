@@ -13,6 +13,16 @@ android {
         versionCode = 10
         versionName = "0.10.0"
     }
+    // Ship ABI-specific APKs instead of a huge four-ABI universal APK.
+    // Keep arm64 for modern phones, armeabi-v7a for older phones and x86_64 for emulator CI.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
+        }
+    }
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
