@@ -676,9 +676,9 @@ class MainActivity : ComponentActivity() {
             )
         val bytes = out.toByteArray()
         val opts = BitmapFactory.Options().apply {
-            inSampleSize = if (denseTrackingMode) {
-                if (profile.mode == ScanMode.LOW_RAM) 4 else 2
-            } else if (profile.mode == ScanMode.LOW_RAM) 16 else 8
+            // Keep enough image detail for live Vision Core detection while remaining
+            // adaptive on low-memory phones. Depth AI resizes internally to its model input.
+            inSampleSize = if (profile.mode == ScanMode.LOW_RAM) 4 else 2
         }
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
         val rotationDegrees = image.imageInfo.rotationDegrees % 360
