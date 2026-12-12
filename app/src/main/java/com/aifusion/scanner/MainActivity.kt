@@ -10,6 +10,7 @@ import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.YuvImage
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
@@ -41,6 +42,7 @@ import com.aifusion.scanner.vision.VisionCapability
 import com.aifusion.scanner.vision.VisionCore
 import com.aifusion.scanner.vision.VisionRequest
 import com.aifusion.scanner.vision.DepthAiVisionModule
+import com.aifusion.scanner.vision.AdaptiveVisionPolicy
 
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
@@ -588,11 +590,24 @@ class MainActivity : ComponentActivity() {
      */
     private fun submitVisionFrame(source: Bitmap) {
         val now = SystemClock.elapsedRealtime()
-        val interval = when {
+        val baseInterval = when {
             profile.mode == ScanMode.LOW_RAM -> 1600L
             visionCapability != VisionCapability.OBJECT_DETECTION -> 1400L
             else -> 850L
         }
+        val powerManager = getSystemService(PowerManager::class.java)
+        val thermalStatus = if (android.os.Build.VERSION.SDK_INT >= 29) {
+            powerManager?.currentThermalStatus ?: 0
+        } else {
+            0
+        }
+        val workPolicy = AdaptiveVisionPolicy.forThermalStatus(thermalStatus)
+        if (workPolicy.pauseInference) return
+        val interval = AdaptiveVisionPolicy.frameIntervalMs(
+            baseInterval,
+            thermalStatus,
+            profile.mode == ScanMode.LOW_RAM
+        )
         if (now - lastVisionMs < interval) return
         lastVisionMs = now
 
