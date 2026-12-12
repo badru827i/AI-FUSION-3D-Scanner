@@ -31,7 +31,7 @@ internal class YoloXNanoModule(context: Context) : VisionModule {
     override val capability = VisionCapability.OBJECT_DETECTION
     override val priority = 50
 
-    private val env = OrtEnvironment.getEnvironment()
+    private val env: OrtEnvironment
     private val session: OrtSession
     private val sessionOptions: OrtSession.SessionOptions
     private val qnnProviderRegistered: Boolean
@@ -41,7 +41,18 @@ internal class YoloXNanoModule(context: Context) : VisionModule {
     private var qnnUnavailableReason = "QNN is not supported on this Android ABI/API level"
 
     init {
-        val modelBytes = context.applicationContext.assets.open(MODEL_ASSET).use { it.readBytes() }
+        val appContext = context.applicationContext
+        // QNN loads its Android runtime and DSP support libraries from the app's native lib dir.
+        // Set this before creating the singleton ORT environment or registering the QNN plugin.
+        runCatching {
+            android.system.Os.setenv(
+                "ADSP_LIBRARY_PATH",
+                appContext.applicationInfo.nativeLibraryDir,
+                true
+            )
+        }
+        env = OrtEnvironment.getEnvironment()
+        val modelBytes = appContext.assets.open(MODEL_ASSET).use { it.readBytes() }
         require(modelBytes.size in 2_000_000..5_000_000) {
             "YOLOX-Nano model asset has an unexpected size"
         }
