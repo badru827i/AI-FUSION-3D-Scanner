@@ -231,7 +231,7 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
                             visionCore.registerModule(yoloModule)
-                            deviceStatus.text = deviceStatus.text.toString() + " • YOLOX-Nano ready"
+                            deviceStatus.text = deviceStatus.text.toString() + " • YOLOX-Nano • " + yoloModule.runtimeLabel
                         } else {
                             yoloModule.close()
                         }
