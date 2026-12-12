@@ -37,6 +37,9 @@ import java.io.IOException
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import com.aifusion.scanner.vision.VisionCapability
+import com.aifusion.scanner.vision.VisionCore
+import com.aifusion.scanner.vision.VisionRequest
 
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
@@ -49,6 +52,11 @@ class MainActivity : ComponentActivity() {
     private lateinit var hologramOverlay: HologramAnalysisOverlayView
     private lateinit var denseTrackingView: TrackingPointsView
     private lateinit var denseTrackingButton: Button
+    private lateinit var visionModeButton: Button
+    private lateinit var visionOverlay: VisionOverlayView
+    private lateinit var visionCore: VisionCore
+    @Volatile private var visionCapability = VisionCapability.OBJECT_DETECTION
+    private var lastVisionMs = 0L
     private lateinit var exportActions: LinearLayout
     private lateinit var exportObjButton: Button
     private lateinit var exportGlbButton: Button
@@ -151,6 +159,23 @@ class MainActivity : ComponentActivity() {
         miniPreview = findViewById(R.id.miniPreview)
         miniPreview.visibility = View.GONE
         trackingOverlay = findViewById(R.id.trackingOverlay)
+        visionOverlay = findViewById(R.id.visionOverlay)
+        visionModeButton = findViewById(R.id.visionModeButton)
+        visionModeButton.setOnClickListener {
+            visionCapability = when (visionCapability) {
+                VisionCapability.OBJECT_DETECTION -> VisionCapability.TEXT_RECOGNITION
+                VisionCapability.TEXT_RECOGNITION -> VisionCapability.BARCODE_SCANNING
+                else -> VisionCapability.OBJECT_DETECTION
+            }
+            visionModeButton.text = when (visionCapability) {
+                VisionCapability.OBJECT_DETECTION -> "VISION: DETECT"
+                VisionCapability.TEXT_RECOGNITION -> "VISION: OCR"
+                else -> "VISION: QR"
+            }
+            lastVisionMs = 0L
+            visionOverlay.clearResult()
+            scanStatus.text = "Vision mode • " + visionModeButton.text
+        }
         hologramOverlay = findViewById(R.id.hologramOverlay)
         denseTrackingView = findViewById(R.id.denseTrackingView)
         denseTrackingButton = findViewById(R.id.denseTrackingButton)
@@ -194,6 +219,7 @@ class MainActivity : ComponentActivity() {
         coverage = ScanCoverage()
         scanSession = ScanSession(this, profile)
         depthAi = DepthAiEngine(this, profile)
+        visionCore = VisionCore.create(this)
         hologramOverlay.setLowPowerMode(profile.mode == ScanMode.LOW_RAM)
 
         deviceStatus.text = "AI-FUSION • " + SmartDeviceEngine.summary(profile) + " • Depth AI " + depthAi.backend + " • " + CameraCapabilityProbe.summary(this)
@@ -244,6 +270,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         scanning = true
+        visionOverlay.visibility = View.GONE
         denseTrackingMode = false
         denseTrackingView.visibility = View.GONE
         denseTrackingView.clearPoints()
@@ -391,14 +418,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun analyzeLiveFrame(image: ImageProxy) {
-        if (!scanning && !denseTrackingMode) {
-            image.close()
-            return
+        val now = SystemClock.elapsedRealtime()
+        val interval = when {
+            profile.mode == ScanMode.LOW_RAM -> if (denseTrackingMode) 900L else 1200L
+            denseTrackingMode -> 300L
+            scanning -> 650L
+            else -> 750L
         }
-        val now = System.currentTimeMillis()
-        val interval = if (denseTrackingMode) {
-            if (profile.mode == ScanMode.LOW_RAM) 650L else 250L
-        } else if (profile.mode == ScanMode.LOW_RAM) 900L else 500L
         if (now - lastPreviewMs < interval) {
             image.close()
             return
@@ -408,6 +434,7 @@ class MainActivity : ComponentActivity() {
         val bitmap = imageToBitmap(image)
         image.close()
         if (bitmap == null) return
+        submitVisionFrame(bitmap)
         if (denseTrackingMode) denseTrackingView.submitFrame(bitmap)
         if (!scanning) {
             bitmap.recycle()
@@ -532,6 +559,60 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (scanning) scanStatus.text = "Depth fallback • packet " + fallbackBlock.sequence +
                     " • " + (t.message ?: "inference unavailable")
+            }
+        }
+    }
+
+    /**
+     * Feed a small owned bitmap copy to Vision Core. Camera/depth processing can recycle
+     * the original immediately; ML Kit owns the copy until its asynchronous callback.
+     */
+    private fun submitVisionFrame(source: Bitmap) {
+        val now = SystemClock.elapsedRealtime()
+        val interval = when {
+            profile.mode == ScanMode.LOW_RAM -> 1600L
+            visionCapability != VisionCapability.OBJECT_DETECTION -> 1400L
+            else -> 850L
+        }
+        if (now - lastVisionMs < interval) return
+        lastVisionMs = now
+
+        val input = try {
+            source.copy(Bitmap.Config.ARGB_8888, false)
+        } catch (t: Throwable) {
+            null
+        } ?: return
+
+        try {
+            visionCore.process(
+                input,
+                VisionRequest(
+                    capabilities = setOf(visionCapability),
+                    minimumConfidence = 0.35f,
+                    rotationDegrees = 0
+                )
+            ) { result ->
+                if (!input.isRecycled) input.recycle()
+                if (isFinishing || isDestroyed) return@process
+                visionOverlay.setResult(result, source.width, source.height)
+                if (!scanning) {
+                    val summary = when (visionCapability) {
+                        VisionCapability.OBJECT_DETECTION ->
+                            result.detections.size.toString() + " objects"
+                        VisionCapability.TEXT_RECOGNITION ->
+                            result.text.size.toString() + " text blocks"
+                        VisionCapability.BARCODE_SCANNING ->
+                            result.barcodes.size.toString() + " codes"
+                        else -> "Vision ready"
+                    }
+                    scanStatus.text = "Vision Core • " + summary + " • " +
+                        result.processingTimeMs + "ms"
+                }
+            }
+        } catch (t: Throwable) {
+            if (!input.isRecycled) input.recycle()
+            if (!isFinishing && !isDestroyed) {
+                runOnUiThread { scanStatus.text = "Vision Core • " + (t.message ?: "inference error") }
             }
         }
     }
@@ -726,6 +807,7 @@ class MainActivity : ComponentActivity() {
         finishRequested = false
 
         if (frameCount <= 0) {
+            visionOverlay.visibility = View.VISIBLE
             reconstructing = false
             startButton.isEnabled = true
             startButton.text = "Start 3D Scan"
@@ -737,6 +819,7 @@ class MainActivity : ComponentActivity() {
         }
 
         reconstructing = true
+        visionOverlay.visibility = View.GONE
         currentResult = null
         exportActions.visibility = View.GONE
         startButton.isEnabled = false
@@ -787,6 +870,7 @@ class MainActivity : ComponentActivity() {
         exportExecutor.shutdownNow()
         aiExecutor.shutdownNow()
         depthAi.close()
+        visionCore.close()
         miniPreview.clear()
         super.onDestroy()
     }
