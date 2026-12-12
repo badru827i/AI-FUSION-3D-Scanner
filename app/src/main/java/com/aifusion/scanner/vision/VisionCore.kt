@@ -8,6 +8,9 @@ import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -20,11 +23,17 @@ class VisionCore private constructor(
     initialModules: List<VisionModule>
 ) : AutoCloseable {
     private val callbackExecutor: Executor = ContextCompat.getMainExecutor(context.applicationContext)
-    private val workerPool: ExecutorService = Executors.newFixedThreadPool(
-        PARALLEL_CAPABILITY_WORKERS
-    ) { runnable ->
-        Thread(runnable, "AI-FUSION-Vision").apply { priority = Thread.NORM_PRIORITY }
-    }
+    private val workerPool: ExecutorService = ThreadPoolExecutor(
+        PARALLEL_CAPABILITY_WORKERS,
+        PARALLEL_CAPABILITY_WORKERS,
+        0L,
+        TimeUnit.MILLISECONDS,
+        ArrayBlockingQueue(MAX_QUEUED_CAPABILITY_TASKS),
+        { runnable ->
+            Thread(runnable, "AI-FUSION-Vision").apply { priority = Thread.NORM_PRIORITY }
+        },
+        ThreadPoolExecutor.AbortPolicy()
+    )
     private val router = VisionModuleRouter(initialModules)
     @Volatile private var closed = false
 
@@ -153,6 +162,7 @@ class VisionCore private constructor(
 
     companion object {
         private const val PARALLEL_CAPABILITY_WORKERS = 3
+        private const val MAX_QUEUED_CAPABILITY_TASKS = 3
 
         /** Creates the built-in ML Kit modules. Heavy optional models are not loaded by default. */
         fun create(context: Context): VisionCore = VisionCore(
