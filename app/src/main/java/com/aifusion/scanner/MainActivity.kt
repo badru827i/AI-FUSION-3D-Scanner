@@ -49,9 +49,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var deviceStatus: TextView
     private lateinit var scanStatus: TextView
     private lateinit var startButton: Button
-    private lateinit var trackingLockButton: Button
     private lateinit var miniPreview: Scan3DPreviewView
-    private lateinit var trackingOverlay: TrackingOverlayView
     private lateinit var hologramOverlay: HologramAnalysisOverlayView
     private lateinit var denseTrackingView: TrackingPointsView
     private lateinit var denseTrackingButton: Button
@@ -65,12 +63,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var exportGlbButton: Button
     private lateinit var exportPlyButton: Button
     @Volatile private var denseTrackingMode = false
-    @Volatile private var lockSelectionArmed = false
-    @Volatile private var lockRequested = false
     private val objectTracker = ObjectTracker()
     private val dataRouter = RealtimeDataRouter()
-    @Volatile private var pendingTargetX: Float? = null
-    @Volatile private var pendingTargetY: Float? = null
     private var currentResult: ScanResult? = null
     private var pendingExportFile: File? = null
     private val objExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) {
@@ -117,7 +111,6 @@ class MainActivity : ComponentActivity() {
         deviceStatus = findViewById(R.id.deviceStatus)
         scanStatus = findViewById(R.id.scanStatus)
         startButton = findViewById(R.id.startScan)
-        trackingLockButton = findViewById(R.id.trackingLock)
         exportActions = findViewById(R.id.exportActions)
         exportObjButton = findViewById(R.id.exportObj)
         exportGlbButton = findViewById(R.id.exportGlb)
@@ -138,10 +131,10 @@ class MainActivity : ComponentActivity() {
             if (result == null) scanStatus.text = "Finish a scan first"
             else requestExport(result.ply, plyExportLauncher)
         }
-        trackingLockButton.setOnClickListener {
+        miniPreview = findViewById(R.id.miniPreview)
+
             if (objectTracker.isActive()) {
-                objectTracker.clear()
-                lockSelectionArmed = false
+                        lockSelectionArmed = false
                 lockRequested = false
                 pendingTargetX = null
                 pendingTargetY = null
@@ -164,7 +157,6 @@ class MainActivity : ComponentActivity() {
         }
         miniPreview = findViewById(R.id.miniPreview)
         miniPreview.visibility = View.GONE
-        trackingOverlay = findViewById(R.id.trackingOverlay)
         visionOverlay = findViewById(R.id.visionOverlay)
         visionModeButton = findViewById(R.id.visionModeButton)
         visionModeButton.setOnClickListener {
@@ -200,7 +192,8 @@ class MainActivity : ComponentActivity() {
             denseTrackingButton.visibility = View.VISIBLE
             scanStatus.text = if (scanning) "3D scan running" else "Camera ready • point at the object"
         }
-        trackingOverlay.onTargetSelected = { x, y ->
+        coverageText = findViewById(R.id.coverageText)
+ x, y ->
             pendingTargetX = x
             pendingTargetY = y
             if (scanning && lockSelectionArmed) {
@@ -325,7 +318,8 @@ class MainActivity : ComponentActivity() {
                 }
             provider.unbindAll()
             provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture, imageAnalysis)
-            scanStatus.text = "Camera ready • point at the object • " + CameraCapabilityProbe.summary(this)
+            scanStatus.text = "Camera ready • automatic 3D scanning"
+            previewHandler.post { if (!scanning && !reconstructing) startScan() }
         }, ContextCompat.getMainExecutor(this))
     }
 
@@ -344,10 +338,6 @@ class MainActivity : ComponentActivity() {
         denseTrackingView.clearPoints()
         currentResult = null
         exportActions.visibility = View.GONE
-        lockSelectionArmed = false
-        lockRequested = false
-        pendingTargetX = null
-        pendingTargetY = null
         hologramOverlay.setActive(true)
         finishRequested = false
         frameCount = 0
@@ -366,18 +356,15 @@ class MainActivity : ComponentActivity() {
         denseTrackingButton.visibility = View.GONE
         coverageText.visibility = View.GONE
         tracker.start()
-        objectTracker.clear()
         lockSelectionArmed = false
         lockRequested = false
         pendingTargetX = null
         pendingTargetY = null
-        trackingOverlay.clearTarget()
-        trackingLockButton.text = "Lock Target"
         temporalDepth.reset()
         startButton.isEnabled = true
         startButton.text = "Stop 3D Scan"
         coverageText.text = "0% covered • LIVE"
-        scanStatus.text = "Live mesh • " + depthAi.backend + " • tap a point on the mesh to lock • frames: 0"
+        scanStatus.text = "Automatic 3D scan running • " + depthAi.backend + " • frames: 0"
         captureFrame()
     }
 
@@ -510,7 +497,9 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        val requestX = pendingTargetX
+        val track = objectTracker.update(bitmap)
+        val objectLockActive = false
+
         val requestY = pendingTargetY
         if (lockRequested && requestX != null && requestY != null) {
             val framePoint = previewPointToFrame(requestX, requestY, bitmap.width, bitmap.height)
@@ -771,10 +760,8 @@ class MainActivity : ComponentActivity() {
         return upright
     }
 
-    /**
-     * PreviewView uses FILL_CENTER. Convert touch coordinates into the visible
-     * camera-frame rectangle so target locking matches the pixels seen on screen.
-     */
+    private fun requestExport(file: File, launcher: ActivityResultLauncher<String>) {
+
     private fun previewPointToFrame(x: Float, y: Float, frameWidth: Int, frameHeight: Int): Pair<Float, Float> {
         val viewWidth = previewView.width.coerceAtLeast(1).toFloat()
         val viewHeight = previewView.height.coerceAtLeast(1).toFloat()
@@ -855,17 +842,10 @@ class MainActivity : ComponentActivity() {
     private fun finishScan() {
         if (reconstructing) return
         scanning = false
-        lockSelectionArmed = false
-        lockRequested = false
-        pendingTargetX = null
-        pendingTargetY = null
         hologramOverlay.setActive(false)
-        trackingLockButton.text = "Lock Target"
         if (captureInFlight) {
             finishRequested = true
             tracker.stop()
-            objectTracker.clear()
-            trackingOverlay.clearTarget()
             temporalDepth.reset()
             startButton.isEnabled = false
             startButton.text = "Finishing…"
@@ -884,9 +864,6 @@ class MainActivity : ComponentActivity() {
         hologramOverlay.setActive(false)
         tracker.stop()
         temporalDepth.reset()
-        objectTracker.clear()
-        trackingOverlay.clearTarget()
-        trackingLockButton.text = "Lock Target"
         miniPreview.setCompleted()
         finishRequested = false
 
@@ -948,8 +925,6 @@ class MainActivity : ComponentActivity() {
         hologramOverlay.setActive(false)
         tracker.stop()
         temporalDepth.reset()
-        objectTracker.clear()
-        trackingOverlay.clearTarget()
         previewHandler.removeCallbacksAndMessages(null)
         exportExecutor.shutdownNow()
         visionModelExecutor.shutdownNow()
