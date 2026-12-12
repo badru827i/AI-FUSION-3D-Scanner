@@ -93,6 +93,18 @@ A developer diagnostics screen should show CPU, GPU, NPU and ISP as `available /
 6. Thermal throttling reduces optional work and recovers when the device cools.
 7. Benchmark sustained FPS, p50/p95 latency, memory and thermal behavior over a repeatable device test; do not infer performance from chipset specifications.
 
-## Current status
+## Implementation status (current branch)
 
-This document defines the implementation target. The existing app currently has ONNX Runtime XNNPACK / CPU and best-effort NNAPI routing plus a TensorFlow Lite GPU dependency. A working Hexagon/QNN path, verified Adreno delegate use for the selected models, thermal-aware task scheduler and physical-device benchmark are not yet complete.
+Implemented in this branch:
+- Vision Core dispatches independent requested capabilities to a bounded three-worker executor; provider fallback remains within each capability task.
+- A pure thermal policy maps Android thermal status to a slower inference cadence and pauses inference at shutdown-level status.
+- MainActivity reads Android thermal status on API 29+ and applies the adaptive cadence; older Android versions use the normal conservative baseline.
+- Unit tests cover normal, severe, critical, low-RAM and maximum-cadence policy behavior.
+
+Not yet implemented or verified:
+- Qualcomm QNN / Hexagon execution provider and actual NPU graph placement.
+- Verified Adreno delegate execution for the object detector. The existing MiDaS depth engine already tries NNAPI and then the TFLite GPU delegate, but NNAPI does not prove NPU use.
+- Runtime backend telemetry, sustained device benchmarks and simultaneous end-to-end detection + depth validation on the Galaxy A27 5G.
+- ISP telemetry; camera ISP remains managed by the camera platform.
+
+The current YOLOX ONNX path still attempts XNNPACK and then best-effort NNAPI/CPU according to its existing adapter. Do not label XNNPACK as NPU or GPU execution.
