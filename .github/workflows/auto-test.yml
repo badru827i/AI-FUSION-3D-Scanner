@@ -71,8 +71,28 @@ jobs:
           test "$SHA" = "bec9bce704789e504ec306196fcb0aabe90fd25c2b9d7db382339741950890ca"
           echo "Verified depth model ($SIZE bytes, SHA256 $SHA)"
 
+      - name: Download Apache-2.0 YOLOX-Nano detector
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets
+          MODEL="app/src/main/assets/yolox_nano.onnx"
+          URL="https://huggingface.co/inference4j/yolox-nano/resolve/4c44ccc/model.onnx?download=true"
+          curl --fail --show-error --location --retry 5 --retry-delay 2 --connect-timeout 20 --max-time 300 -o "$MODEL" "$URL"
+          test -s "$MODEL"
+          SIZE=$(stat -c%s "$MODEL")
+          test "$SIZE" -gt 3000000
+          test "$SIZE" -lt 5000000
+          SHA=$(sha256sum "$MODEL" | cut -d' ' -f1)
+          test "$SHA" = "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d"
+          curl --fail --show-error --location --retry 3 -o app/src/main/assets/YOLOX-APACHE-2.0.txt "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          test -s app/src/main/assets/YOLOX-APACHE-2.0.txt
+
       - name: Run Kotlin/Android unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
+
+      - name: Compile Android instrumented tests
+        run: gradle --no-daemon :app:assembleDebugAndroidTest
 
       - name: Run Android lint
         run: gradle --no-daemon :app:lintDebug
@@ -85,7 +105,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AI-FUSION-3D-Scanner-auto-tested-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
           if-no-files-found: error
           retention-days: 14
 

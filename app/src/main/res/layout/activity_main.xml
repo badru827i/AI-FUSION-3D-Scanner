@@ -19,6 +19,14 @@
         android:clickable="true"
         android:focusable="true" />
 
+    <com.aifusion.scanner.VisionOverlayView
+        android:id="@+id/visionOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:elevation="4dp"
+        android:clickable="false"
+        android:focusable="false" />
+
     <com.aifusion.scanner.HologramAnalysisOverlayView
         android:id="@+id/hologramOverlay"
         android:layout_width="match_parent"
@@ -101,6 +109,20 @@
         android:backgroundTint="#D9182530"
         android:minHeight="44dp"
         android:text="Dense Track"
+        android:textColor="#FFFFFFFF" />
+
+    <Button
+        android:id="@+id/visionModeButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="146dp"
+        android:layout_marginEnd="12dp"
+        android:elevation="10dp"
+        android:backgroundTint="#D9182530"
+        android:minHeight="42dp"
+        android:text="VISION: DETECT"
+        android:textAllCaps="false"
         android:textColor="#FFFFFFFF" />
 
     <LinearLayout

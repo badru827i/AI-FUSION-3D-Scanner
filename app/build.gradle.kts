@@ -10,8 +10,18 @@ android {
         applicationId = "com.aifusion.scanner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.9.0"
+        versionCode = 10
+        versionName = "0.10.0"
+    }
+    // Ship ABI-specific APKs instead of a huge four-ABI universal APK.
+    // Keep arm64 for modern phones, armeabi-v7a for older phones and x86_64 for emulator CI.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
+        }
     }
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions {
@@ -24,10 +34,22 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
+
+    // Camera foundation
     implementation("androidx.camera:camera-core:1.4.1")
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")
     implementation("androidx.camera:camera-view:1.4.1")
+
+    // On-device vision modules: live object detection, OCR and barcode/QR.
+    implementation("com.google.mlkit:object-detection:17.0.2")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
+
+    // ONNX Runtime for the Apache-2.0 YOLOX-Nano object detector.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+
+    // Local depth / reconstruction runtime
     implementation("org.tensorflow:tensorflow-lite:2.17.0")
     implementation("org.tensorflow:tensorflow-lite-gpu:2.17.0")
 
