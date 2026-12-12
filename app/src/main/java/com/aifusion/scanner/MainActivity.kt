@@ -40,6 +40,7 @@ import java.util.concurrent.Executors
 import com.aifusion.scanner.vision.VisionCapability
 import com.aifusion.scanner.vision.VisionCore
 import com.aifusion.scanner.vision.VisionRequest
+import com.aifusion.scanner.vision.DepthAiVisionModule
 
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
@@ -221,6 +222,7 @@ class MainActivity : ComponentActivity() {
         scanSession = ScanSession(this, profile)
         depthAi = DepthAiEngine(this, profile)
         visionCore = VisionCore.create(this)
+        visionCore.registerModule(DepthAiVisionModule(depthAi))
         // Keep the larger ONNX runtime off constrained devices; ML Kit remains available there.
         if (profile.mode != ScanMode.LOW_RAM) {
             visionModelExecutor.execute {
