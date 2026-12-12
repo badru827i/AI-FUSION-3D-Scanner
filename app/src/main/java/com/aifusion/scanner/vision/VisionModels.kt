@@ -59,10 +59,19 @@ data class VisionBarcode(
 )
 
 /** One normalized output contract regardless of which model/backend produced it. */
+data class VisionDepth(
+    val values: FloatArray,
+    val width: Int,
+    val height: Int,
+    val backend: String,
+    val inferenceMs: Long
+)
+
 data class VisionModuleOutput(
     val detections: List<VisionDetection> = emptyList(),
     val text: List<VisionText> = emptyList(),
-    val barcodes: List<VisionBarcode> = emptyList()
+    val barcodes: List<VisionBarcode> = emptyList(),
+    val depth: VisionDepth? = null
 )
 
 data class VisionFrameResult(
@@ -71,6 +80,7 @@ data class VisionFrameResult(
     val detections: List<VisionDetection> = emptyList(),
     val text: List<VisionText> = emptyList(),
     val barcodes: List<VisionBarcode> = emptyList(),
+    val depth: VisionDepth? = null,
     val unsupportedCapabilities: Set<VisionCapability> = emptySet(),
     val errors: Map<VisionCapability, String> = emptyMap()
 )
