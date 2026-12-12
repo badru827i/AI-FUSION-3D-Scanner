@@ -100,8 +100,10 @@ class LiveMapActivity : ComponentActivity(), LocationListener {
         locationEnabled = true
         statusView.text = "Finding GPS position…"
         try {
-            val providers = locationManager.getProviders(true)
-                .filter { it == LocationManager.GPS_PROVIDER || it == LocationManager.NETWORK_PROVIDER }
+            val providers = locationManager.getProviders(true).filter { provider ->
+                provider == LocationManager.NETWORK_PROVIDER ||
+                    (fine && provider == LocationManager.GPS_PROVIDER)
+            }
             providers.forEach { provider ->
                 locationManager.requestLocationUpdates(provider, 1000L, 1f, this)
                 locationManager.getLastKnownLocation(provider)?.let { onLocationChanged(it) }
