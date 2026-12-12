@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity() {
     private var consecutiveCaptureErrors = 0
     private var reconstructing = false
     private val exportExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val visionModelExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val depthLock = Any()
     private var latestDepthData: FloatArray? = null
     private var latestDepthWidth = 0
@@ -220,6 +221,20 @@ class MainActivity : ComponentActivity() {
         scanSession = ScanSession(this, profile)
         depthAi = DepthAiEngine(this, profile)
         visionCore = VisionCore.create(this)
+        // Load the optional ONNX model off the camera/UI threads. ML Kit remains the fallback.
+        visionModelExecutor.execute {
+            val yoloModule = runCatching { com.aifusion.scanner.vision.YoloXNanoModule(this) }.getOrNull()
+            if (yoloModule != null) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        visionCore.registerModule(yoloModule)
+                        deviceStatus.text = deviceStatus.text.toString() + " • YOLOX-Nano ready"
+                    } else {
+                        yoloModule.close()
+                    }
+                }
+            }
+        }
         hologramOverlay.setLowPowerMode(profile.mode == ScanMode.LOW_RAM)
 
         deviceStatus.text = "AI-FUSION • " + SmartDeviceEngine.summary(profile) + " • Depth AI " + depthAi.backend + " • " + CameraCapabilityProbe.summary(this)
@@ -870,6 +885,7 @@ class MainActivity : ComponentActivity() {
         trackingOverlay.clearTarget()
         previewHandler.removeCallbacksAndMessages(null)
         exportExecutor.shutdownNow()
+        visionModelExecutor.shutdownNow()
         aiExecutor.shutdownNow()
         depthAi.close()
         visionCore.close()
