@@ -36,8 +36,11 @@ internal class VisionModuleRouter(modules: Collection<VisionModule> = emptyList(
     }
 
     @Synchronized
-    fun resolve(capability: VisionCapability): VisionModule? =
-        registered.filter { it.capability == capability }.maxByOrNull { it.priority }
+    fun resolve(capability: VisionCapability): VisionModule? = resolveAll(capability).firstOrNull()
+
+    @Synchronized
+    fun resolveAll(capability: VisionCapability): List<VisionModule> =
+        registered.filter { it.capability == capability }.sortedByDescending { it.priority }
 
     @Synchronized
     fun allModules(): List<VisionModule> = registered.toList()
