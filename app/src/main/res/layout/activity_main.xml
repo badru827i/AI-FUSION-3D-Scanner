@@ -16,8 +16,8 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:elevation="4dp"
-        android:clickable="true"
-        android:focusable="true" />
+        android:clickable="false"
+        android:focusable="false" />
 
     <com.aifusion.scanner.VisionOverlayView
         android:id="@+id/visionOverlay"
@@ -99,6 +99,21 @@
         android:textStyle="bold" />
 
     <Button
+        android:id="@+id/openMap"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="94dp"
+        android:layout_marginEnd="12dp"
+        android:elevation="10dp"
+        android:backgroundTint="#EAF4F6"
+        android:minHeight="44dp"
+        android:text="LIVE MAP"
+        android:textAllCaps="false"
+        android:textColor="#FF17313B"
+        android:textStyle="bold" />
+
+    <Button
         android:id="@+id/denseTrackingButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -109,7 +124,8 @@
         android:backgroundTint="#D9182530"
         android:minHeight="44dp"
         android:text="Dense Track"
-        android:textColor="#FFFFFFFF" />
+        android:textColor="#FFFFFFFF" 
+        android:visibility="gone"/>
 
     <Button
         android:id="@+id/visionModeButton"
@@ -123,7 +139,8 @@
         android:minHeight="42dp"
         android:text="VISION: DETECT"
         android:textAllCaps="false"
-        android:textColor="#FFFFFFFF" />
+        android:textColor="#FFFFFFFF" 
+        android:visibility="gone"/>
 
     <LinearLayout
         android:id="@+id/exportActions"
@@ -186,7 +203,8 @@
         android:backgroundTint="#D9182530"
         android:text="Lock Target"
         android:textAllCaps="false"
-        android:textColor="#FFFFFFFF" />
+        android:textColor="#FFFFFFFF" 
+        android:visibility="gone"/>
 
     <Button
         android:id="@+id/startScan"
