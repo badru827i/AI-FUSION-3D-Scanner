@@ -5,11 +5,12 @@ Vision Core is the app-facing computer-vision facade for AI-FUSION Scanner. It n
 ## Current built-in providers
 
 - YOLOX-Nano (Apache-2.0 COCO-80 ONNX): preferred object detector when the model asset is present; XNNPACK is attempted first, NNAPI is best-effort on Android 8.1–14, and CPU is the portable fallback.
+- Existing MiDaS depth engine: exposed through the same result contract as an optional depth-estimation module.
 - ML Kit Object Detection: streaming-mode detection, labels, confidence and tracking IDs.
 - ML Kit Text Recognition: Latin-script OCR blocks.
 - ML Kit Barcode Scanning: all formats supported by the installed ML Kit barcode SDK.
 
-These providers run on-device. No server is required for these tasks.
+These providers run on-device. No server is required for these tasks. Depth results are relative depth estimates, not calibrated metric measurements.
 
 ## API
 
