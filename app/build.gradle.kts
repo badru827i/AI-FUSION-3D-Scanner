@@ -30,6 +30,7 @@ dependencies {
     implementation("androidx.camera:camera-view:1.4.1")
     implementation("org.tensorflow:tensorflow-lite:2.17.0")
     implementation("org.tensorflow:tensorflow-lite-gpu:2.17.0")
+    implementation("com.google.mlkit:object-detection:17.0.2")
 
     testImplementation("junit:junit:4.13.2")
 
