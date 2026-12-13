@@ -271,7 +271,7 @@ class MainActivity : ComponentActivity() {
                 try {
                     val depth = result.depth
                     if (depth != null && depth.width > 1 && depth.height > 1) {
-                        session.recordDepthMap(frameCount, depth.values, depth.width, depth.height)
+                        session.recordDepthMap(frameCount, depth.depth, depth.width, depth.height)
                     }
                     val objectSummary = if (result.detections.isEmpty()) {
                         "no object labels"
