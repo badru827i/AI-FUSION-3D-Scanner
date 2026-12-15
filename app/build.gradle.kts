@@ -24,11 +24,11 @@ android {
         versionCode = 10
         versionName = "0.10.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "FIREBASE_API_KEY", "\"${authConfig("FIREBASE_API_KEY")}\"")
-        buildConfigField("String", "FIREBASE_APP_ID", "\"${authConfig("FIREBASE_APP_ID")}\"")
-        buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${authConfig("FIREBASE_PROJECT_ID")}\"")
-        buildConfigField("String", "FIREBASE_SENDER_ID", "\"${authConfig("FIREBASE_SENDER_ID")}\"")
-        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${authConfig("GOOGLE_WEB_CLIENT_ID")}\"")
+        buildConfigField("String", "FIREBASE_API_KEY", "\"" + authConfig("FIREBASE_API_KEY") + "\"")
+        buildConfigField("String", "FIREBASE_APP_ID", "\"" + authConfig("FIREBASE_APP_ID") + "\"")
+        buildConfigField("String", "FIREBASE_PROJECT_ID", "\"" + authConfig("FIREBASE_PROJECT_ID") + "\"")
+        buildConfigField("String", "FIREBASE_SENDER_ID", "\"" + authConfig("FIREBASE_SENDER_ID") + "\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"" + authConfig("GOOGLE_WEB_CLIENT_ID") + "\"")
     }
     buildFeatures { buildConfig = true }
     buildTypes { release { isMinifyEnabled = false } }
