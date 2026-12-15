@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">AI-FUSION Vision Core</string>
+    <string name="google_login_setup_required">Google Login belum disediakan. Tambahkan konfigurasi Firebase dan OAuth dalam local.properties, kemudian bina semula aplikasi.</string>
+    <string name="google_login_waiting">Menyambung ke Google…</string>
+    <string name="google_login_success">Log masuk berjaya. Membuka scanner…</string>
+    <string name="google_login_failed">Log masuk Google gagal. Cuba lagi.</string>
+</resources>

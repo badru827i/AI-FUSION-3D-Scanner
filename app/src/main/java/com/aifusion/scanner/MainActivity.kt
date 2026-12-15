@@ -1,6 +1,7 @@
 package com.aifusion.scanner
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -88,6 +89,15 @@ class MainActivity : ComponentActivity() {
         coverageText = findViewById(R.id.coverageText)
         scanButton = findViewById(R.id.startScan)
         exportActions = findViewById(R.id.exportActions)
+
+        val signedInUser = GoogleAuthConfig.auth(this).currentUser
+        findViewById<TextView>(R.id.accountInfo).text =
+            signedInUser?.email ?: signedInUser?.displayName ?: "Google account"
+        findViewById<Button>(R.id.switchAccount).setOnClickListener {
+            GoogleAuthConfig.auth(this).signOut()
+            startActivity(Intent(this, GoogleLoginActivity::class.java))
+            finish()
+        }
 
         profile = SmartDeviceEngine.detect(this)
         tracking = CameraTracking(this, profile)
