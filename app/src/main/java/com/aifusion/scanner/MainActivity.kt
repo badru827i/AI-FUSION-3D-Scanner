@@ -26,7 +26,6 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import com.google.firebase.auth.FirebaseAuth
 import com.aifusion.scanner.vision.AdaptiveVisionPolicy
 import com.aifusion.scanner.vision.DepthAiVisionModule
 import com.aifusion.scanner.vision.VisionCapability
